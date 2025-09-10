@@ -1,0 +1,167 @@
+version: '3.8'
+
+# 개발 환경 오버라이드 설정
+services:
+    nginx:
+        ports:
+            - '8080:80' # 개발시 8080 포트 사용
+            - '8443:443' # HTTPS 개발 포트
+        volumes:
+            # - ./apps:/var/www # 소스 코드 실시간 반영 (apps 디렉토리 생성 후 활성화)
+
+    php-fpm:
+        build:
+            target: development # 개발 타겟으로 빌드
+        environment:
+            - APP_ENV=local
+            - APP_DEBUG=true
+            - DB_CONNECTION=mysql
+            - DB_HOST=mysql
+            - DB_DATABASE=${LARAVEL9_DB_NAME}
+            - DB_USERNAME=${MYSQL_USER}
+            - DB_PASSWORD=${MYSQL_PASSWORD}
+            - XDEBUG_MODE=debug
+            - XDEBUG_CONFIG=client_host=host.docker.internal client_port=9003
+        volumes:
+            # - ./apps:/var/www # 실시간 코드 반영 (apps 디렉토리 생성 후 활성화)
+            - shared_storage:/var/www/shared/storage
+        ports:
+            - '9000:9000' # 직접 접근 가능
+            - '9003:9003' # Xdebug 포트
+
+    python-apps:
+        build:
+            target: development
+        environment:
+            - PYTHON_ENV=development
+            - DEBUG=true
+            - DATABASE_URL=mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${PYTHON1_DB_NAME}
+        volumes:
+            # - ./apps:/var/www/python # 실시간 코드 반영 (apps 디렉토리 생성 후 활성화)
+            - shared_storage:/var/www/shared/storage
+        ports:
+            - '8000:8000' # 직접 접근 가능
+            - '8001:8001' # Python app 1
+            - '8002:8002' # Python app 2
+
+    nuxt-app:
+        build:
+            target: development
+        environment:
+            - NODE_ENV=development
+            - NUXT_HOST=0.0.0.0
+            - NUXT_PORT=3000
+        volumes:
+            # - ./apps/app.example.com:/app # 실시간 코드 반영 (apps 디렉토리 생성 후 활성화)
+            - /app/node_modules # node_modules 제외
+        ports:
+            - '3000:3000' # 직접 접근 가능
+        command: npm run dev
+        profiles:
+            - frontend
+
+    nextjs-app:
+        build:
+            target: development
+        environment:
+            - NODE_ENV=development
+            - PORT=3001
+        volumes:
+            # - ./apps/dashboard.example.com:/app # 실시간 코드 반영 (apps 디렉토리 생성 후 활성화)
+            - /app/node_modules # node_modules 제외
+            - /app/.next # .next 폴더 제외
+        ports:
+            - '3001:3001' # 직접 접근 가능
+        command: npm run dev
+        profiles:
+            - frontend
+
+    nextjs-service-1:
+        build:
+            target: development
+        volumes:
+            # - ./apps/service1.example.com:/app # (apps 디렉토리 생성 후 활성화)
+            - /app/node_modules
+            - /app/.next
+        ports:
+            - '3002:3002'
+        command: npm run dev
+        profiles:
+            - frontend
+
+    nextjs-service-2:
+        build:
+            target: development
+        volumes:
+            # - ./apps/service2.example.com:/app # (apps 디렉토리 생성 후 활성화)
+            - /app/node_modules
+            - /app/.next
+        ports:
+            - '3003:3003'
+        command: npm run dev
+        profiles:
+            - frontend
+
+    # 개발용 데이터베이스 - 포트 노출
+    mysql:
+        ports:
+            - '3306:3306' # 외부 접근 가능
+        environment:
+            - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+            - MYSQL_USER=${MYSQL_USER}
+            - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+
+    redis:
+        ports:
+            - '6379:6379' # 외부 접근 가능
+
+    # 개발용 추가 서비스
+    mailhog:
+        image: mailhog/mailhog
+        container_name: mailhog
+        ports:
+            - '1025:1025' # SMTP
+            - '8025:8025' # Web UI
+        networks:
+            - app-network
+
+    # 개발용 Redis 웹 UI
+    redis-commander:
+        image: rediscommander/redis-commander:latest
+        container_name: redis_commander
+        environment:
+            - REDIS_HOSTS=redis:redis:6379:0:${REDIS_PASSWORD}
+        ports:
+            - '8081:8081'
+        networks:
+            - app-network
+        depends_on:
+            - redis
+
+    # 개발용 데이터베이스 관리 툴
+    adminer:
+        image: adminer
+        container_name: adminer
+        ports:
+            - '8082:8080'
+        networks:
+            - app-network
+            - db-network
+        depends_on:
+            - mysql
+
+    # 개발용 phpMyAdmin
+    phpmyadmin:
+        image: phpmyadmin/phpmyadmin
+        container_name: phpmyadmin
+        environment:
+            - PMA_HOST=mariadb
+            - PMA_USER=${MYSQL_USER}
+            - PMA_PASSWORD=${MYSQL_PASSWORD}
+            - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+        ports:
+            - '8083:80'
+        networks:
+            - db-network
+        depends_on:
+            - mysql

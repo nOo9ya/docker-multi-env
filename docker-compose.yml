@@ -1,0 +1,501 @@
+version: '3.8'
+
+networks:
+    app-network:
+        driver: bridge
+    db-network:
+        driver: bridge
+        internal: true
+
+volumes:
+    # 데이터베이스 볼륨
+    mysql_data:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/mariadb
+    redis_data:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/redis
+
+    # 애플리케이션 파일 볼륨 (모든 앱 공유)
+    app_sources:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./apps
+
+    # 공유 저장소 볼륨
+    shared_storage:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/storage
+
+    # SSL 인증서 볼륨
+    ssl_certs:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/ssl
+
+    # 로그 볼륨
+    app_logs:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.logs
+
+    # 모니터링 데이터 볼륨
+    prometheus_data:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/prometheus
+    
+    grafana_data:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/grafana
+
+    # 백업 저장 볼륨
+    backup_storage:
+        driver: local
+        driver_opts:
+            type: none
+            o: bind
+            device: ./.data/backups
+
+services:
+    # ======================
+    # Nginx 웹서버 (모든 도메인 처리)
+    # ======================
+    nginx:
+        build:
+            context: ./.docker/nginx
+            dockerfile: Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: nginx_webserver
+        restart: unless-stopped
+        ports:
+            - '80:80'
+            - '443:443'
+        volumes:
+            # 모든 앱 소스 코드 (읽기 전용)
+            - app_sources:/var/www:ro
+
+            # SSL 인증서 (동적 데이터만 마운트)
+            - ssl_certs:/etc/letsencrypt:ro
+            - ./.data/certbot/www:/var/www/certbot:ro
+
+            # 로그
+            - app_logs:/var/log/nginx
+        networks:
+            - app-network
+        depends_on:
+            - php-fpm
+            - python-apps
+        healthcheck:
+            test: ['CMD', 'nginx', '-t']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    # ======================
+    # PHP-FPM 8.3 (모든 Laravel 앱 처리)
+    # ======================
+    php-fpm:
+        build:
+            context: ./.docker/php/${PHP_VERSION:-v8.3}
+            dockerfile: Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: php_fpm_server
+        restart: unless-stopped
+        volumes:
+            # 모든 Laravel 앱 소스 코드
+            - app_sources:/var/www
+
+            # 공유 저장소 (업로드 파일 등)
+            - shared_storage:/var/www/shared/storage
+
+            # PHP 설정 파일
+            - ./.docker/php/${PHP_VERSION:-v8.3}/php.ini:/usr/local/etc/php/php.ini:ro
+            - ./.docker/php/${PHP_VERSION:-v8.3}/php-fpm.conf:/usr/local/etc/php-fpm.d/www.conf:ro
+
+            # 로그
+            - app_logs:/var/log/php
+        environment:
+            # 공통 환경 변수
+            - DB_HOST=mysql
+            - DB_USERNAME=${MYSQL_USER}
+            - DB_PASSWORD=${MYSQL_PASSWORD}
+            - REDIS_HOST=redis
+            - REDIS_PASSWORD=${REDIS_PASSWORD}
+
+            # Laravel 앱별 환경 변수
+            - LARAVEL9_DB_DATABASE=${LARAVEL9_DB_NAME}
+            - LARAVEL9_APP_KEY=${LARAVEL9_APP_KEY}
+            - LARAVEL10_API_DB_DATABASE=${LARAVEL10_API_DB_NAME}
+            - LARAVEL10_API_APP_KEY=${LARAVEL10_API_APP_KEY}
+            - LARAVEL10_WEB_DB_DATABASE=${LARAVEL10_WEB_DB_NAME}
+            - LARAVEL10_WEB_APP_KEY=${LARAVEL10_WEB_APP_KEY}
+        networks:
+            - app-network
+            - db-network
+        depends_on:
+            mysql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD-SHELL', 'php-fpm -t']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    # ======================
+    # Python 통합 컨테이너 (모든 Python 앱 처리)
+    # ======================
+    python-apps:
+        build:
+            context: ./.docker/python/${PYTHON_VERSION:-v3.11}
+            dockerfile: Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: python_apps_server
+        restart: unless-stopped
+        volumes:
+            # 모든 Python 앱 소스 코드
+            - app_sources:/var/www/python
+
+            # 공유 저장소
+            - shared_storage:/var/www/shared/storage
+
+            # Python 설정 파일
+            - ./.docker/python/${PYTHON_VERSION:-v3.11}/uwsgi.ini:/etc/uwsgi/uwsgi.ini:ro
+            - ./.docker/python/${PYTHON_VERSION:-v3.11}/supervisord.conf:/etc/supervisor/conf.d/supervisord.conf:ro
+
+            # uWSGI vassals 설정
+            - ./.docker/python/${PYTHON_VERSION:-v3.11}/vassals:/etc/uwsgi/vassals:ro
+
+            # 로그
+            - app_logs:/var/log/python
+        environment:
+            # 공통 환경 변수
+            - DB_HOST=mysql
+            - DB_USERNAME=${MYSQL_USER}
+            - DB_PASSWORD=${MYSQL_PASSWORD}
+            - REDIS_HOST=redis
+            - REDIS_PASSWORD=${REDIS_PASSWORD}
+
+            # Python 앱별 환경 변수
+            - PYTHON1_DB_DATABASE=${PYTHON1_DB_NAME}
+            - PYTHON1_SECRET_KEY=${PYTHON1_SECRET_KEY}
+            - PYTHON2_DB_DATABASE=${PYTHON2_DB_NAME}
+            - PYTHON2_SECRET_KEY=${PYTHON2_SECRET_KEY}
+            - PYTHON3_DB_DATABASE=${PYTHON3_DB_NAME}
+            - PYTHON3_SECRET_KEY=${PYTHON3_SECRET_KEY}
+        networks:
+            - app-network
+            - db-network
+        depends_on:
+            mysql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD', 'python', '/var/www/python/healthcheck.py']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    # ======================
+    # MariaDB 데이터베이스 (모든 앱 공유)
+    # ======================
+    mysql:
+        build:
+            context: ./.docker/mariadb/${MARIADB_VERSION:-v10.6}
+            dockerfile: Dockerfile
+        container_name: mariadb_server
+        restart: unless-stopped
+        environment:
+            MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+            MYSQL_USER: ${MYSQL_USER}
+            MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+
+            # 여러 데이터베이스 생성
+            MYSQL_DATABASE: ${LARAVEL9_DB_NAME}
+            MYSQL_ADDITIONAL_DATABASES: ${LARAVEL10_API_DB_NAME},${LARAVEL10_WEB_DB_NAME},${PYTHON1_DB_NAME},${PYTHON2_DB_NAME},${PYTHON3_DB_NAME}
+        volumes:
+            - mysql_data:/var/lib/mysql
+            - ./.docker/mariadb/${MARIADB_VERSION:-v10.6}/my.cnf:/etc/mysql/conf.d/my.cnf:ro
+            - ./.docker/mariadb/${MARIADB_VERSION:-v10.6}/init:/docker-entrypoint-initdb.d:ro
+            - app_logs:/var/log/mysql
+        networks:
+            - db-network
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'mysqladmin',
+                    'ping',
+                    '-h',
+                    'localhost',
+                    '-u',
+                    'root',
+                    '-p${MYSQL_ROOT_PASSWORD}',
+                ]
+            interval: 30s
+            timeout: 10s
+            retries: 5
+
+    # ======================
+    # Redis 캐시 (모든 앱 공유)
+    # ======================
+    redis:
+        image: redis:7-alpine
+        container_name: redis_cache_server
+        restart: unless-stopped
+        command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+        volumes:
+            - redis_data:/data
+            - app_logs:/var/log/redis
+        networks:
+            - db-network
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'auth', '${REDIS_PASSWORD}', 'ping']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+
+    # ======================
+    # Node.js 프론트엔드 서비스들 (도메인별 컨테이너)
+    # ======================
+    nuxt-app:
+        build:
+            context: ./apps/app.example.com
+            dockerfile: ../../.docker/nuxt/${NUXT_VERSION:-v3.8}/Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: nuxt_frontend
+        restart: unless-stopped
+        environment:
+            - NODE_ENV=${NODE_ENV:-production}
+            - NUXT_HOST=0.0.0.0
+            - NUXT_PORT=3000
+            - API_BASE_URL=https://api1.${MAIN_DOMAIN}
+            - API2_BASE_URL=https://api2.${MAIN_DOMAIN}
+        networks:
+            - app-network
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:3000/health']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        profiles:
+            - frontend
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    nextjs-app:
+        build:
+            context: ./apps/dashboard.example.com
+            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: nextjs_frontend
+        restart: unless-stopped
+        environment:
+            - NODE_ENV=${NODE_ENV:-production}
+            - PORT=3001
+            - API_URL=https://api1.${MAIN_DOMAIN}
+            - API2_URL=https://api2.${MAIN_DOMAIN}
+        networks:
+            - app-network
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:3001/health']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        profiles:
+            - frontend
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    nextjs-service-1:
+        build:
+            context: ./apps/service1.example.com
+            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: nextjs_service_1
+        restart: unless-stopped
+        environment:
+            - NODE_ENV=${NODE_ENV:-production}
+            - PORT=3002
+        networks:
+            - app-network
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:3002/health']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        profiles:
+            - frontend
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    nextjs-service-2:
+        build:
+            context: ./apps/service2.example.com
+            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            target: ${BUILD_TARGET:-production}
+        container_name: nextjs_service_2
+        restart: unless-stopped
+        environment:
+            - NODE_ENV=${NODE_ENV:-production}
+            - PORT=3003
+        networks:
+            - app-network
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:3003/health']
+            interval: 30s
+            timeout: 10s
+            retries: 3
+        profiles:
+            - frontend
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    # ======================
+    # SSL 인증서 관리 (프로덕션만)
+    # ======================
+    certbot:
+        build:
+            context: ./.docker/certbot/${CERTBOT_VERSION:-v2.7}
+            dockerfile: Dockerfile
+        container_name: certbot_ssl
+        restart: unless-stopped
+        volumes:
+            - ssl_certs:/etc/letsencrypt
+            - ./.data/certbot/www:/var/www/certbot
+            - ./.data/certbot/logs:/var/log/letsencrypt
+            - ./.docker/certbot/${CERTBOT_VERSION:-v2.7}/renewal-hooks:/etc/letsencrypt/renewal-hooks
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+        environment:
+            - DOMAINS=${SSL_DOMAINS}
+            - EMAIL=${SSL_EMAIL}
+            - STAGING=${SSL_STAGING:-0}
+        command: /bin/sh -c "trap exit TERM; while :; do certbot renew --webroot --webroot-path=/var/www/certbot --quiet --deploy-hook '/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh'; sleep 12h & wait $${!}; done;"
+        depends_on:
+            - nginx
+        profiles:
+            - ssl
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=false'
+
+    # ======================
+    # 모니터링 및 관찰성
+    # ======================
+    prometheus:
+        image: prom/prometheus:latest
+        container_name: prometheus_monitoring
+        restart: unless-stopped
+        ports:
+            - '9090:9090'
+        volumes:
+            - ./.configs/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            - ./.data/prometheus:/prometheus
+        command:
+            - '--config.file=/etc/prometheus/prometheus.yml'
+            - '--storage.tsdb.path=/prometheus'
+            - '--web.console.libraries=/etc/prometheus/console_libraries'
+            - '--web.console.templates=/etc/prometheus/consoles'
+            - '--storage.tsdb.retention.time=200h'
+            - '--web.enable-lifecycle'
+        networks:
+            - app-network
+        profiles:
+            - monitoring
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    grafana:
+        image: grafana/grafana:latest
+        container_name: grafana_dashboard
+        restart: unless-stopped
+        ports:
+            - '3000:3000'
+        volumes:
+            - ./.data/grafana:/var/lib/grafana
+            - ./.configs/monitoring/grafana:/etc/grafana/provisioning
+        environment:
+            - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+            - GF_USERS_ALLOW_SIGN_UP=false
+        networks:
+            - app-network
+        depends_on:
+            - prometheus
+        profiles:
+            - monitoring
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=true'
+
+    # ======================
+    # 백업 서비스
+    # ======================
+    backup:
+        image: alpine:latest
+        container_name: backup_service
+        restart: unless-stopped
+        volumes:
+            - ./.configs/backup:/backup/configs:ro
+            - ./.data:/backup/data:ro
+            - ./.data/backups:/backups
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+        environment:
+            - BACKUP_SCHEDULE=${BACKUP_SCHEDULE:-0 2 * * *}
+            - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}
+        command: /bin/sh -c "trap exit TERM; while :; do sleep 24h & wait $${!}; done;"
+        networks:
+            - app-network
+            - db-network
+        profiles:
+            - backup
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=false'
+
+    # ======================
+    # 자동 업데이트 관리 (프로덕션만)
+    # ======================
+    watchtower:
+        image: containrrr/watchtower
+        container_name: watchtower
+        restart: unless-stopped
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock
+        environment:
+            - WATCHTOWER_CLEANUP=true
+            - WATCHTOWER_POLL_INTERVAL=3600
+            - WATCHTOWER_LABEL_ENABLE=true
+            - WATCHTOWER_INCLUDE_RESTARTING=true
+            - WATCHTOWER_NOTIFICATIONS=slack
+            - WATCHTOWER_NOTIFICATION_SLACK_HOOK_URL=${SLACK_WEBHOOK_URL}
+        command: --interval 3600 --cleanup --label-enable
+        profiles:
+            - watchtower
+        labels:
+            - 'com.centurylinklabs.watchtower.enable=false'
