@@ -1,0 +1,173 @@
+# Backup Configuration for Docker Multi-Environment Setup
+# Defines what to backup, retention policies, and scheduling
+
+backup:
+  # Global settings
+  enabled: true
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  retention_days: 30
+  compression_level: 6
+  
+  # Storage settings
+  storage:
+    local_path: "./.data/backups"
+    remote_enabled: false
+    # remote_type: "s3"  # s3, azure, gcp
+    # remote_config:
+    #   bucket: "my-backup-bucket"
+    #   region: "us-east-1"
+    #   access_key: "${AWS_ACCESS_KEY_ID}"
+    #   secret_key: "${AWS_SECRET_ACCESS_KEY}"
+
+  # Database backup settings
+  databases:
+    enabled: true
+    mysqldump_options:
+      - "--single-transaction"
+      - "--routines"
+      - "--triggers"
+      - "--events"
+      - "--hex-blob"
+      - "--add-drop-database"
+    
+    # Individual database settings
+    include:
+      - "laravel9_api"
+      - "laravel10_api"
+      - "laravel10_webapp"
+      - "python1_django"
+      - "python2_flask"
+      - "python3_fastapi"
+    
+    exclude:
+      - "information_schema"
+      - "performance_schema"
+      - "mysql"
+      - "sys"
+
+  # Application files backup
+  applications:
+    enabled: true
+    include_paths:
+      - "./apps/"
+      - "./.data/storage/"
+    
+    exclude_patterns:
+      - "*/node_modules/*"
+      - "*/.next/*"
+      - "*/.nuxt/*"
+      - "*/build/*"
+      - "*/dist/*"
+      - "*/.git/*"
+      - "*/tmp/*"
+      - "*/cache/*"
+      - "*.log"
+
+  # Configuration backup
+  configurations:
+    enabled: true
+    include_paths:
+      - "./.docker/"
+      - "./.configs/"
+      - "./.env.development"
+      - "./.env.production"
+      - "./docker-compose.yml"
+      - "./docker-compose.dev.yml"
+      - "./Makefile"
+      - "./.scripts/"
+
+  # SSL certificates backup
+  ssl:
+    enabled: true
+    include_paths:
+      - "./.data/ssl/"
+      - "./.data/certbot/"
+
+  # Logs backup
+  logs:
+    enabled: true
+    max_age_days: 7
+    include_paths:
+      - "./.logs/"
+    
+    # Container logs
+    container_logs:
+      enabled: true
+      max_age_days: 7
+      services:
+        - "nginx"
+        - "php-fpm"
+        - "python-apps"
+        - "mysql"
+        - "redis"
+
+  # Health checks
+  verification:
+    enabled: true
+    test_restore: false  # Set to true to test restore after backup
+    integrity_check: true
+    
+    # Post-backup actions
+    actions:
+      - type: "webhook"
+        url: "${SLACK_WEBHOOK_URL}"
+        enabled: true
+      
+      - type: "email"
+        enabled: false
+        smtp_server: "smtp.gmail.com"
+        smtp_port: 587
+        from_email: "${MAIL_USERNAME}"
+        to_email: "admin@example.com"
+
+  # Monitoring and alerting
+  monitoring:
+    enabled: true
+    metrics:
+      - "backup_duration_seconds"
+      - "backup_size_bytes"
+      - "backup_success_total"
+      - "backup_failure_total"
+    
+    alerts:
+      - name: "backup_failure"
+        condition: "backup_failure_total > 0"
+        severity: "critical"
+      
+      - name: "backup_duration"
+        condition: "backup_duration_seconds > 3600"  # 1 hour
+        severity: "warning"
+      
+      - name: "backup_size"
+        condition: "backup_size_bytes > 10737418240"  # 10GB
+        severity: "warning"
+
+# Restore settings
+restore:
+  # Safety settings
+  confirmation_required: true
+  backup_before_restore: true
+  
+  # Supported restore modes
+  modes:
+    - "full"          # Restore everything
+    - "databases"     # Databases only
+    - "applications"  # Application files only
+    - "configurations" # Config files only
+    - "ssl"           # SSL certificates only
+  
+  # Pre-restore validation
+  validation:
+    check_backup_integrity: true
+    verify_disk_space: true
+    check_service_status: true
+
+# Cleanup settings
+cleanup:
+  enabled: true
+  keep_daily: 7     # Keep daily backups for 7 days
+  keep_weekly: 4    # Keep weekly backups for 4 weeks
+  keep_monthly: 12  # Keep monthly backups for 12 months
+  
+  # Cleanup schedule
+  schedule: "0 3 * * 0"  # Weekly on Sunday at 3 AM

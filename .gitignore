@@ -1,1 +1,309 @@
+# ===================================
+# Docker Multi-Environment .gitignore
+# ===================================
 
+# Environment files (keep examples, ignore actual configs)
+.env
+.env.local
+.env.*.local
+
+# Data directories (persistent volumes)
+/.data/
+!/.data/.gitkeep
+/.data/mariadb/
+/.data/redis/
+/.data/storage/
+/.data/ssl/
+/.data/certbot/
+/.data/prometheus/
+/.data/grafana/
+/.data/backups/
+
+# Log directories
+/.logs/
+!/.logs/.gitkeep
+/.logs/nginx/
+/.logs/php/
+/.logs/python/
+/.logs/certbot/
+
+# Application directories (managed separately)
+/apps/
+!/apps/.gitkeep
+
+# SSL certificates and keys
+*.pem
+*.key
+*.crt
+*.csr
+dhparam.pem
+
+# Backup files
+*.sql
+*.tar.gz
+*.zip
+backup_*
+restore_*
+
+# ===================================
+# Operating System Files
+# ===================================
+
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msm
+*.msp
+*.lnk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# ===================================
+# IDE and Editor Files
+# ===================================
+
+# Visual Studio Code
+.vscode/
+!.vscode/settings.json.example
+!.vscode/launch.json.example
+!.vscode/extensions.json.example
+
+# JetBrains IDEs (PhpStorm, WebStorm, etc.)
+.idea/
+*.swp
+*.swo
+*~
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*.tmp
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+.\#*
+
+# ===================================
+# Development and Build Files
+# ===================================
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn-integrity
+*.tgz
+.cache/
+
+# Next.js
+.next/
+out/
+
+# Nuxt.js
+.nuxt/
+dist/
+.output/
+
+# PHP
+/vendor/
+composer.phar
+composer.lock
+.phpunit.result.cache
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# ===================================
+# Docker and Container Files
+# ===================================
+
+# Docker
+.dockerignore.local
+docker-compose.override.yml
+docker-compose.local.yml
+
+# Container runtime files
+.container_id
+container.log
+
+# ===================================
+# CI/CD and Deployment Files
+# ===================================
+
+# CI/CD secrets
+.secrets
+secrets.yml
+deploy.key
+*.key
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars
+terraform.tfvars.json
+
+# Ansible
+*.retry
+vault_password.txt
+
+# ===================================
+# Monitoring and Logging
+# ===================================
+
+# Logs
+*.log
+logs/
+log/
+
+# Monitoring data
+monitoring_data/
+metrics/
+
+# ===================================
+# Development Tools
+# ===================================
+
+# Coverage reports
+htmlcov/
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Performance tests
+.benchmarks/
+
+# ===================================
+# Security Files
+# ===================================
+
+# Private keys
+*.pem
+*.key
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+
+# Certificates
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+
+# Passwords and secrets
+password.txt
+secrets.txt
+.secrets/
+vault/
+
+# ===================================
+# Temporary Files
+# ===================================
+
+# General temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# Lock files
+*.lock
+*.pid
+
+# Cache
+.cache/
+cache/
+
+# ===================================
+# Application Specific
+# ===================================
+
+# Laravel
+/bootstrap/compiled.php
+/app/storage/
+.env.*.php
+.env.php
+
+# Django
+*.log
+local_settings.py
+db.sqlite3
+
+# Flask
+instance/
+.webassets-cache
+
+# ===================================
+# Keep Important Empty Directories
+# ===================================
+
+# Keep directory structure but ignore contents
+!**/.gitkeep

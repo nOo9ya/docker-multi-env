@@ -1,0 +1,141 @@
+# ===================================
+# Next.js 14 Docker Ignore File
+# Optimized for security and build performance
+# ===================================
+
+# Dependencies - will be installed in container
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Next.js build outputs (for dev stage, will be built in container)
+.next/
+out/
+
+# Environment files (should be injected at runtime)
+.env
+.env.*
+!.env.example
+
+# Runtime files and logs
+*.log
+logs/
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory used by tools like istanbul
+coverage/
+*.lcov
+.nyc_output
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Version control
+.git/
+.gitignore
+.gitattributes
+.svn/
+.hg/
+
+# Docker files (don't include in build context)
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Testing
+jest.config.js
+cypress/
+cypress.json
+.cypress/
+test/
+tests/
+__tests__/
+spec/
+*.test.js
+*.test.ts
+*.test.jsx
+*.test.tsx
+*.spec.js
+*.spec.ts
+*.spec.jsx
+*.spec.tsx
+
+# Storybook
+.storybook/
+storybook-static/
+
+# Documentation
+README.md
+CHANGELOG.md
+LICENSE
+docs/
+documentation/
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.travis.yml
+.circleci/
+Jenkinsfile
+azure-pipelines.yml
+
+# Backup files
+*.bak
+*.backup
+*.tmp
+*.temp
+
+# Build tools config (keep package.json and lock files)
+.eslintrc*
+.prettierrc*
+.babelrc*
+.editorconfig
+tsconfig.json
+jsconfig.json
+next.config.js
+tailwind.config.js
+postcss.config.js
+
+# Security sensitive files
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+secrets/
+
+# Cache directories
+.cache/
+.parcel-cache/
+.eslintcache
+.stylelintcache
+
+# Misc
+*.tgz
+*.tar.gz
+
+# Vercel
+.vercel/
+
+# Local development
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local

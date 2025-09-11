@@ -1,105 +1,202 @@
 # ===================================
-# Nuxt.js 최적화 멀티 스테이지 Dockerfile
+# Nuxt.js 3.8 Multi-Stage Production Dockerfile
 # Security optimizations and best practices
 # ===================================
 
-ARG NODE_VERSION=18-alpine
+ARG NODE_VERSION=20-alpine
 ARG BUILD_DATE
 ARG VCS_REF
 
-# 베이스 Node.js 이미지
+# ===================================
+# Base Stage - Common configurations
+# ===================================
 FROM node:${NODE_VERSION} AS base
 
-# Labels for metadata
-LABEL maintainer="DevOps Team" \
+# Labels for metadata and compliance
+LABEL maintainer="DevOps Team <devops@company.com>" \
       description="Optimized Nuxt.js 3.8 with security enhancements" \
       version="1.0" \
       build-date=${BUILD_DATE} \
-      vcs-ref=${VCS_REF}
+      vcs-ref=${VCS_REF} \
+      org.opencontainers.image.source="https://github.com/company/docker-multi-env" \
+      org.opencontainers.image.documentation="https://github.com/company/docker-multi-env/blob/main/README.md" \
+      org.opencontainers.image.licenses="MIT"
 
 # Install security updates and essential packages
 RUN apk add --no-cache \
     libc6-compat \
     ca-certificates \
     tini \
-    && rm -rf /var/cache/apk/*
+    curl \
+    dumb-init \
+    && apk upgrade --no-cache \
+    && rm -rf /var/cache/apk/* \
+    && mkdir -p /app
 
 WORKDIR /app
 
+# Create non-root user for security
+RUN addgroup --system --gid 1001 nodejs \
+    && adduser --system --uid 1001 nuxtjs --ingroup nodejs
+
 # ===================================
-# 의존성 설치 스테이지
+# Dependencies Stage - Package installation
 # ===================================
 FROM base AS dependencies
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* ./
-RUN \
-  if [ -f yarn.lock ]; then yarn --frozen-lockfile; \
-  elif [ -f package-lock.json ]; then npm ci; \
-  elif [ -f pnpm-lock.yaml ]; then yarn global add pnpm && pnpm i --frozen-lockfile; \
-  else echo "Lockfile not found." && exit 1; \
-  fi
+
+# Copy package files for optimal caching
+COPY --chown=nuxtjs:nodejs package*.json yarn.lock* pnpm-lock.yaml* ./
+
+# Install dependencies based on available lockfile
+RUN set -eux; \
+    if [ -f yarn.lock ]; then \
+        yarn --frozen-lockfile --network-timeout 100000 --production=false; \
+        yarn cache clean; \
+    elif [ -f pnpm-lock.yaml ]; then \
+        corepack enable pnpm; \
+        pnpm i --frozen-lockfile --prod=false; \
+        pnpm store prune; \
+    elif [ -f package-lock.json ]; then \
+        npm ci --include=dev --prefer-offline --no-audit --no-fund; \
+        npm cache clean --force; \
+    else \
+        echo "No lockfile found. Please add package-lock.json, yarn.lock, or pnpm-lock.yaml" >&2; \
+        exit 1; \
+    fi
 
 # ===================================
-# 개발 환경
+# Development Stage - Development environment
 # ===================================
-FROM base AS development
-COPY --from=dependencies /app/node_modules ./node_modules
-COPY . .
+FROM dependencies AS development
+
+# Copy all source files
+COPY --chown=nuxtjs:nodejs . .
+
+# Set development environment variables
+ENV NODE_ENV=development \
+    NUXT_HOST=0.0.0.0 \
+    NUXT_PORT=3000
 
 EXPOSE 3000
-ENV NUXT_HOST=0.0.0.0
-ENV NUXT_PORT=3000
 
+USER nuxtjs
+
+# Use entrypoint for better signal handling
+ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 CMD ["npm", "run", "dev"]
 
 # ===================================
-# 빌드 스테이지
+# Builder Stage - Application build
 # ===================================
 FROM dependencies AS builder
-COPY . .
 
-# 환경별 설정
-ARG NODE_ENV=production
-ENV NODE_ENV=$NODE_ENV
+# Copy source code
+COPY --chown=nuxtjs:nodejs . .
 
-# 빌드 실행
-RUN npm run build
+# Set build environment
+ENV NODE_ENV=production
+
+USER nuxtjs
+
+# Build the application with optimal settings
+RUN set -eux; \
+    if [ -f yarn.lock ]; then \
+        yarn build; \
+    elif [ -f pnpm-lock.yaml ]; then \
+        corepack enable pnpm; \
+        pnpm build; \
+    else \
+        npm run build; \
+    fi
 
 # ===================================
-# 프로덕션 환경
+# Production Stage - Optimized runtime
 # ===================================
 FROM node:${NODE_VERSION} AS production
 
-# Install security updates and runtime dependencies
+# Install security updates and runtime dependencies only
 RUN apk add --no-cache \
     ca-certificates \
     tini \
     curl \
+    dumb-init \
+    && apk upgrade --no-cache \
     && rm -rf /var/cache/apk/*
 
-# 보안 설정: 비특권 사용자 생성
+# Create secure non-root user
 RUN addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 nuxtjs --ingroup nodejs
 
 WORKDIR /app
 
-# 필요한 파일만 복사 (security: minimal surface area)
-COPY --from=builder --chown=nuxtjs:nodejs /app/package.json ./
+# Set production environment variables
+ENV NODE_ENV=production \
+    NUXT_HOST=0.0.0.0 \
+    NUXT_PORT=3000 \
+    NITRO_PORT=3000 \
+    NITRO_HOST=0.0.0.0
+
+# Copy built application from builder stage (minimal surface area)
 COPY --from=builder --chown=nuxtjs:nodejs /app/.output ./.output
 
-# 헬스체크 추가
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:3000/health || curl -f http://localhost:3000/ || exit 1
+# Ensure proper permissions
+RUN chown -R nuxtjs:nodejs /app && \
+    chmod -R 755 /app
 
-# Use tini as init system for signal handling
-ENTRYPOINT ["/sbin/tini", "--"]
+# Health check with multiple fallback endpoints
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -f http://localhost:${NUXT_PORT}/api/health || \
+        curl -f http://localhost:${NUXT_PORT}/_nuxt/ || \
+        curl -f http://localhost:${NUXT_PORT}/ || exit 1
 
 # Switch to non-root user
 USER nuxtjs
 
 EXPOSE 3000
 
-ENV NUXT_HOST=0.0.0.0
-ENV NUXT_PORT=3000
-ENV NODE_ENV=production
-
+# Use tini as init system for proper signal handling
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", ".output/server/index.mjs"]
+
+# ===================================
+# Static Generation Stage - Nginx static files
+# ===================================
+FROM nginx:alpine AS static
+
+# Install security updates
+RUN apk add --no-cache \
+    ca-certificates \
+    tini \
+    && apk upgrade --no-cache \
+    && rm -rf /var/cache/apk/*
+
+# Copy static files from builder
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+# Copy nginx configuration
+COPY --chown=nginx:nginx .docker/nginx/nuxt-static.conf /etc/nginx/nginx.conf
+
+# Create non-root user for nginx
+RUN addgroup -g 1001 -S nginx-static && \
+    adduser -u 1001 -S nginx-static -G nginx-static -s /bin/sh
+
+# Set proper ownership and permissions
+RUN chown -R nginx-static:nginx-static /usr/share/nginx/html && \
+    chown -R nginx-static:nginx-static /var/cache/nginx && \
+    chown -R nginx-static:nginx-static /var/log/nginx && \
+    chown -R nginx-static:nginx-static /etc/nginx && \
+    chmod -R 755 /usr/share/nginx/html
+
+# Health check for static version
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8080/health.html || \
+        curl -f http://localhost:8080/ || exit 1
+
+# Use tini as init system
+ENTRYPOINT ["/sbin/tini", "--"]
+
+USER nginx-static
+
+EXPOSE 8080
+
+CMD ["nginx", "-g", "daemon off;"]

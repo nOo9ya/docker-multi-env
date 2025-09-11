@@ -1,0 +1,206 @@
+# ===================================
+# Prometheus Alert Rules for Node.js Services
+# Production-ready alerting for Next.js and Nuxt.js
+# ===================================
+
+groups:
+  - name: nodejs.rules
+    interval: 30s
+    rules:
+      # Service Availability Rules
+      - alert: NodejsServiceDown
+        expr: up{job=~"nextjs.*|nuxt.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: frontend
+        annotations:
+          summary: "Node.js service {{ $labels.instance }} is down"
+          description: "Node.js service {{ $labels.instance }} has been down for more than 1 minute."
+          runbook_url: "https://runbooks.company.com/nodejs-service-down"
+
+      - alert: NodejsHealthCheckFailing
+        expr: probe_success{job="nodejs-health-checks"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "Health check failing for {{ $labels.instance }}"
+          description: "Health check for {{ $labels.instance }} has been failing for more than 2 minutes."
+
+      # Performance Rules
+      - alert: NodejsHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job=~"nextjs.*|nuxt.*"}[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High response time for {{ $labels.instance }}"
+          description: "95th percentile response time is {{ $value }}s for {{ $labels.instance }}."
+
+      - alert: NodejsHighErrorRate
+        expr: rate(http_requests_total{job=~"nextjs.*|nuxt.*",status=~"5.."}[5m]) / rate(http_requests_total{job=~"nextjs.*|nuxt.*"}[5m]) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+          team: frontend
+        annotations:
+          summary: "High error rate for {{ $labels.instance }}"
+          description: "Error rate is {{ $value | humanizePercentage }} for {{ $labels.instance }}."
+
+      # Memory and CPU Rules
+      - alert: NodejsHighMemoryUsage
+        expr: (container_memory_working_set_bytes{container_label_com_docker_compose_service=~"nextjs.*|nuxt.*"} / container_spec_memory_limit_bytes) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High memory usage for {{ $labels.container_label_com_docker_compose_service }}"
+          description: "Memory usage is {{ $value | humanizePercentage }} for {{ $labels.container_label_com_docker_compose_service }}."
+
+      - alert: NodejsHighCpuUsage
+        expr: rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service=~"nextjs.*|nuxt.*"}[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High CPU usage for {{ $labels.container_label_com_docker_compose_service }}"
+          description: "CPU usage is {{ $value | humanizePercentage }} for {{ $labels.container_label_com_docker_compose_service }}."
+
+      # Next.js Specific Rules
+      - alert: NextjsBuildErrors
+        expr: increase(nextjs_build_errors_total[1h]) > 5
+        for: 1m
+        labels:
+          severity: critical
+          team: frontend
+        annotations:
+          summary: "Multiple Next.js build errors detected"
+          description: "{{ $value }} build errors in the last hour for {{ $labels.instance }}."
+
+      - alert: NextjsStaticGenerationFailures
+        expr: increase(nextjs_static_generation_errors_total[30m]) > 3
+        for: 1m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "Next.js static generation failures"
+          description: "{{ $value }} static generation failures in 30 minutes for {{ $labels.instance }}."
+
+      # Nuxt.js Specific Rules
+      - alert: NuxtSSRErrors
+        expr: increase(nuxt_ssr_errors_total[15m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High Nuxt.js SSR error rate"
+          description: "{{ $value }} SSR errors in 15 minutes for {{ $labels.instance }}."
+
+      - alert: NuxtHydrationMismatches
+        expr: increase(nuxt_hydration_mismatches_total[1h]) > 50
+        for: 5m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High Nuxt.js hydration mismatch rate"
+          description: "{{ $value }} hydration mismatches in the last hour for {{ $labels.instance }}."
+
+      # Traffic and Load Rules
+      - alert: NodejsLowTraffic
+        expr: rate(http_requests_total{job=~"nextjs.*|nuxt.*"}[5m]) < 0.1
+        for: 15m
+        labels:
+          severity: info
+          team: frontend
+        annotations:
+          summary: "Low traffic on {{ $labels.instance }}"
+          description: "Request rate is {{ $value }} req/s for {{ $labels.instance }}, which is unusually low."
+
+      - alert: NodejsHighTraffic
+        expr: rate(http_requests_total{job=~"nextjs.*|nuxt.*"}[5m]) > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "High traffic on {{ $labels.instance }}"
+          description: "Request rate is {{ $value }} req/s for {{ $labels.instance }}, consider scaling."
+
+      # Dependency and External Service Rules
+      - alert: NodejsApiDependencyDown
+        expr: up{job="api-dependencies"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: frontend
+        annotations:
+          summary: "API dependency is down"
+          description: "Critical API dependency for Node.js services is unreachable."
+
+      - alert: NodejsExternalServiceTimeout
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job=~"nextjs.*|nuxt.*", endpoint=~"external.*"}[5m])) > 10
+        for: 3m
+        labels:
+          severity: warning
+          team: frontend
+        annotations:
+          summary: "External service timeouts"
+          description: "External service calls are timing out frequently for {{ $labels.instance }}."
+
+  - name: nodejs.slo
+    interval: 1m
+    rules:
+      # SLI/SLO Metrics
+      - record: sli:nodejs_availability
+        expr: avg(up{job=~"nextjs.*|nuxt.*"})
+
+      - record: sli:nodejs_error_rate
+        expr: rate(http_requests_total{job=~"nextjs.*|nuxt.*",status=~"5.."}[5m]) / rate(http_requests_total{job=~"nextjs.*|nuxt.*"}[5m])
+
+      - record: sli:nodejs_response_time_p95
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job=~"nextjs.*|nuxt.*"}[5m]))
+
+      - record: sli:nodejs_response_time_p99
+        expr: histogram_quantile(0.99, rate(http_request_duration_seconds_bucket{job=~"nextjs.*|nuxt.*"}[5m]))
+
+      # SLO Violations
+      - alert: NodejsSLOAvailabilityViolation
+        expr: sli:nodejs_availability < 0.999
+        for: 5m
+        labels:
+          severity: critical
+          team: frontend
+          slo: availability
+        annotations:
+          summary: "Node.js SLO availability violation"
+          description: "Node.js service availability is {{ $value | humanizePercentage }}, below 99.9% SLO."
+
+      - alert: NodejsSLOErrorRateViolation
+        expr: sli:nodejs_error_rate > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          team: frontend
+          slo: error_rate
+        annotations:
+          summary: "Node.js SLO error rate violation"
+          description: "Node.js service error rate is {{ $value | humanizePercentage }}, above 1% SLO."
+
+      - alert: NodejsSLOLatencyViolation
+        expr: sli:nodejs_response_time_p95 > 1
+        for: 5m
+        labels:
+          severity: warning
+          team: frontend
+          slo: latency
+        annotations:
+          summary: "Node.js SLO latency violation"
+          description: "Node.js service 95th percentile latency is {{ $value }}s, above 1s SLO."

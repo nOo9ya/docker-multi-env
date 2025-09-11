@@ -1,0 +1,127 @@
+# ===================================
+# Prometheus Configuration for Node.js Services
+# Scraping configs for Next.js and Nuxt.js applications
+# ===================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "nodejs-rules.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - alertmanager:9093
+
+scrape_configs:
+  # Next.js Application Monitoring
+  - job_name: 'nextjs-dashboard'
+    static_configs:
+      - targets: ['nextjs-app:3001']
+    metrics_path: '/api/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    params:
+      format: ['prometheus']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'nextjs-dashboard'
+      - source_labels: []
+        target_label: service
+        replacement: 'nextjs'
+      - source_labels: []
+        target_label: app
+        replacement: 'dashboard'
+
+  - job_name: 'nextjs-service-1'
+    static_configs:
+      - targets: ['nextjs-service-1:3002']
+    metrics_path: '/api/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    params:
+      format: ['prometheus']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'nextjs-service-1'
+      - source_labels: []
+        target_label: service
+        replacement: 'nextjs'
+      - source_labels: []
+        target_label: app
+        replacement: 'service-1'
+
+  - job_name: 'nextjs-service-2'
+    static_configs:
+      - targets: ['nextjs-service-2:3003']
+    metrics_path: '/api/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    params:
+      format: ['prometheus']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'nextjs-service-2'
+      - source_labels: []
+        target_label: service
+        replacement: 'nextjs'
+      - source_labels: []
+        target_label: app
+        replacement: 'service-2'
+
+  # Nuxt.js Application Monitoring
+  - job_name: 'nuxt-app'
+    static_configs:
+      - targets: ['nuxt-app:3000']
+    metrics_path: '/api/metrics'
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    params:
+      format: ['prometheus']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'nuxt-frontend'
+      - source_labels: []
+        target_label: service
+        replacement: 'nuxt'
+      - source_labels: []
+        target_label: app
+        replacement: 'frontend'
+
+  # Node.js Application Health Check Monitoring
+  - job_name: 'nodejs-health-checks'
+    static_configs:
+      - targets: 
+          - 'nextjs-app:3001'
+          - 'nextjs-service-1:3002'
+          - 'nextjs-service-2:3003'
+          - 'nuxt-app:3000'
+    metrics_path: '/api/health'
+    scrape_interval: 15s
+    scrape_timeout: 5s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: health_endpoint
+        replacement: '${1}/api/health'
+
+  # Container-level metrics for Node.js services
+  - job_name: 'nodejs-cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    relabel_configs:
+      - source_labels: [container_label_com_docker_compose_service]
+        regex: '(nextjs-app|nextjs-service-1|nextjs-service-2|nuxt-app)'
+        target_label: __tmp_nodejs_service
+      - source_labels: [__tmp_nodejs_service]
+        regex: '.+'
+        target_label: nodejs_service
+        replacement: '${1}'

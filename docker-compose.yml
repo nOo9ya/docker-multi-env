@@ -241,7 +241,7 @@ services:
 
             # 여러 데이터베이스 생성
             MYSQL_DATABASE: ${LARAVEL9_DB_NAME}
-            MYSQL_ADDITIONAL_DATABASES: ${LARAVEL10_API_DB_NAME},${LARAVEL10_WEB_DB_NAME},${PYTHON1_DB_NAME},${PYTHON2_DB_NAME},${PYTHON3_DB_NAME}
+            MYSQL_ADDITIONAL_DATABASES: ${LARAVEL10_API_DB_NAME},${LARAVEL10_WEB_DB_NAME},${PYTHON1_DB_NAME},${PYTHON2_DB_NAME},${PYTHON3_DB_NAME},${NODEJS_DB_NAME},${NUXT_DB_NAME},${NEXTJS_DB_NAME}
         volumes:
             - mysql_data:/var/lib/mysql
             - ./.docker/mariadb/${MARIADB_VERSION:-v10.6}/my.cnf:/etc/mysql/conf.d/my.cnf:ro
@@ -290,7 +290,7 @@ services:
     nuxt-app:
         build:
             context: ./apps/app.example.com
-            dockerfile: ../../.docker/nuxt/${NUXT_VERSION:-v3.8}/Dockerfile
+            dockerfile: ../../.docker/nodejs/nuxt3.8/Dockerfile
             target: ${BUILD_TARGET:-production}
         container_name: nuxt_frontend
         restart: unless-stopped
@@ -300,56 +300,84 @@ services:
             - NUXT_PORT=3000
             - API_BASE_URL=https://api1.${MAIN_DOMAIN}
             - API2_BASE_URL=https://api2.${MAIN_DOMAIN}
+            - NUXT_TELEMETRY_DISABLED=${NUXT_TELEMETRY_DISABLED:-1}
         networks:
             - app-network
         healthcheck:
-            test: ['CMD', 'curl', '-f', 'http://localhost:3000/health']
+            test: ['CMD', 'curl', '-f', 'http://localhost:3000/api/health', '||', 'curl', '-f', 'http://localhost:3000/']
             interval: 30s
             timeout: 10s
             retries: 3
+            start_period: 40s
+        deploy:
+            resources:
+                limits:
+                    memory: ${MEMORY_LIMIT_NUXT:-512m}
+                    cpus: ${CPU_LIMIT_NUXT:-1.0}
+                reservations:
+                    memory: 256m
+                    cpus: 0.25
         profiles:
             - frontend
         labels:
             - 'com.centurylinklabs.watchtower.enable=true'
+            - 'prometheus.io/scrape=true'
+            - 'prometheus.io/port=3000'
+            - 'prometheus.io/path=/api/metrics'
 
     nextjs-app:
         build:
             context: ./apps/dashboard.example.com
-            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            dockerfile: ../../.docker/nodejs/next/14/Dockerfile
             target: ${BUILD_TARGET:-production}
         container_name: nextjs_frontend
         restart: unless-stopped
         environment:
             - NODE_ENV=${NODE_ENV:-production}
             - PORT=3001
+            - HOSTNAME=0.0.0.0
             - API_URL=https://api1.${MAIN_DOMAIN}
             - API2_URL=https://api2.${MAIN_DOMAIN}
+            - NEXT_TELEMETRY_DISABLED=${NEXTJS_TELEMETRY_DISABLED:-1}
         networks:
             - app-network
         healthcheck:
-            test: ['CMD', 'curl', '-f', 'http://localhost:3001/health']
+            test: ['CMD', 'curl', '-f', 'http://localhost:3001/api/health', '||', 'curl', '-f', 'http://localhost:3001/']
             interval: 30s
             timeout: 10s
             retries: 3
+            start_period: 40s
+        deploy:
+            resources:
+                limits:
+                    memory: ${MEMORY_LIMIT_NEXTJS:-768m}
+                    cpus: ${CPU_LIMIT_NEXTJS:-1.5}
+                reservations:
+                    memory: 384m
+                    cpus: 0.25
         profiles:
             - frontend
         labels:
             - 'com.centurylinklabs.watchtower.enable=true'
+            - 'prometheus.io/scrape=true'
+            - 'prometheus.io/port=3001'
+            - 'prometheus.io/path=/api/metrics'
 
     nextjs-service-1:
         build:
             context: ./apps/service1.example.com
-            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            dockerfile: ../../.docker/nodejs/next/14/Dockerfile
             target: ${BUILD_TARGET:-production}
         container_name: nextjs_service_1
         restart: unless-stopped
         environment:
             - NODE_ENV=${NODE_ENV:-production}
             - PORT=3002
+            - HOSTNAME=0.0.0.0
         networks:
             - app-network
         healthcheck:
-            test: ['CMD', 'curl', '-f', 'http://localhost:3002/health']
+            test: ['CMD', 'curl', '-f', 'http://localhost:3002/api/health', '||', 'curl', '-f', 'http://localhost:3002/']
             interval: 30s
             timeout: 10s
             retries: 3
@@ -361,17 +389,18 @@ services:
     nextjs-service-2:
         build:
             context: ./apps/service2.example.com
-            dockerfile: ../../.docker/nextjs/${NEXTJS_VERSION:-v14.0}/Dockerfile
+            dockerfile: ../../.docker/nodejs/next/14/Dockerfile
             target: ${BUILD_TARGET:-production}
         container_name: nextjs_service_2
         restart: unless-stopped
         environment:
             - NODE_ENV=${NODE_ENV:-production}
             - PORT=3003
+            - HOSTNAME=0.0.0.0
         networks:
             - app-network
         healthcheck:
-            test: ['CMD', 'curl', '-f', 'http://localhost:3003/health']
+            test: ['CMD', 'curl', '-f', 'http://localhost:3003/api/health', '||', 'curl', '-f', 'http://localhost:3003/']
             interval: 30s
             timeout: 10s
             retries: 3

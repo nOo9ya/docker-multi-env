@@ -1,0 +1,146 @@
+# Prometheus Configuration for Docker Multi-Environment Setup
+# Monitors all services and infrastructure components
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'docker-multi-env'
+    environment: 'production'
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+# Load rules once and periodically evaluate them
+rule_files:
+  # - "first_rules.yml"
+  # - "second_rules.yml"
+
+# Scrape configuration
+scrape_configs:
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+    metrics_path: /metrics
+    scrape_interval: 15s
+
+  # Docker daemon metrics (if configured)
+  - job_name: 'docker'
+    static_configs:
+      - targets: ['host.docker.internal:9323']
+    scrape_interval: 30s
+
+  # Node exporter for system metrics
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+    scrape_interval: 15s
+
+  # Nginx metrics (if nginx-prometheus-exporter is configured)
+  - job_name: 'nginx'
+    static_configs:
+      - targets: ['nginx:9113']
+    scrape_interval: 15s
+    metrics_path: /metrics
+
+  # MySQL/MariaDB metrics (if mysqld-exporter is configured)
+  - job_name: 'mysql'
+    static_configs:
+      - targets: ['mysql-exporter:9104']
+    scrape_interval: 30s
+
+  # Redis metrics (if redis-exporter is configured)
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-exporter:9121']
+    scrape_interval: 15s
+
+  # PHP-FPM metrics (if configured)
+  - job_name: 'php-fpm'
+    static_configs:
+      - targets: ['php-fpm:9001']
+    scrape_interval: 30s
+    metrics_path: /fpm-status
+    params:
+      format: ['json']
+
+  # Custom application metrics
+  - job_name: 'laravel-apps'
+    static_configs:
+      - targets: ['php-fpm:8080']
+    scrape_interval: 30s
+    metrics_path: /metrics
+
+  - job_name: 'python-apps'
+    static_configs:
+      - targets: ['python-apps:8000']
+    scrape_interval: 30s
+    metrics_path: /metrics
+
+  # Frontend applications health checks
+  - job_name: 'nuxt-app'
+    static_configs:
+      - targets: ['nuxt-app:3000']
+    scrape_interval: 60s
+    metrics_path: /health
+
+  - job_name: 'nextjs-app'
+    static_configs:
+      - targets: ['nextjs-app:3001']
+    scrape_interval: 60s
+    metrics_path: /health
+
+  # Blackbox exporter for external monitoring
+  - job_name: 'blackbox'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+        - https://api1.example.com
+        - https://api2.example.com
+        - https://admin.example.com
+        - https://app.example.com
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # SSL certificate monitoring
+  - job_name: 'ssl-certs'
+    metrics_path: /probe
+    params:
+      module: [ssl_expire]
+    static_configs:
+      - targets:
+        - api1.example.com:443
+        - api2.example.com:443
+        - admin.example.com:443
+        - app.example.com:443
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+# Storage configuration
+storage:
+  tsdb:
+    path: /prometheus
+    retention.time: 30d
+    retention.size: 10GB
+
+# Remote write configuration (optional - for external monitoring)
+# remote_write:
+#   - url: "https://prometheus-remote-write-endpoint"
+#     headers:
+#       Authorization: "Bearer YOUR_TOKEN"
